@@ -46,6 +46,9 @@ export default function Calculator() {
   // Loading states
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  // FIXED: when the quotation server can't be reached, show a banner with Retry instead of a
+  // blocking alert on every start (it fired twice in dev because of React StrictMode).
+  const [serverDown, setServerDown] = useState(false);
 
   // Gold karat rates (relative to 24K)
   const goldKaratRates = {
@@ -115,9 +118,10 @@ export default function Calculator() {
       if (!response.ok) throw new Error('Failed to fetch quotations');
       const data = await response.json();
       setSavedQuotations(data);
+      setServerDown(false);
     } catch (error) {
-      console.error('Error fetching quotations:', error);
-      alert('Failed to load quotations. Please check if the server is running.');
+      console.warn('Quotation server not reachable:', error.message);
+      setServerDown(true);
     } finally {
       setLoading(false);
     }
@@ -145,8 +149,8 @@ export default function Calculator() {
       if (!response.ok) throw new Error('Failed to fetch deleted count');
       const data = await response.json();
       setDeletedCount(data.count);
-    } catch (error) {
-      console.error('Error fetching deleted count:', error);
+    } catch {
+      // server down: the banner from fetchQuotations already says so
     }
   };
 
@@ -461,9 +465,7 @@ export default function Calculator() {
         <div className="bg-gradient-to-br from-[#1F6F5F] to-[#2FA084] rounded-3xl p-5 sm:p-7 mb-8 shadow-xl">
           <div className="flex flex-col md:flex-row justify-between items-center gap-5">
             <div className="flex items-center gap-4 w-full md:w-auto">
-              <div className="bg-white/20 backdrop-blur-sm p-2.5 rounded-2xl">
-                <img src="/SSJ2.png" alt="Suvarna Shilpi Logo" className="w-12 h-12 sm:w-14 sm:h-14 object-contain" />
-              </div>
+              <img src="/icon-192.png" alt="SSJ Calculator" className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl shadow-lg ring-2 ring-white/40" />
               <div>
                 <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white flex items-center gap-2">
                   Suvarna Shilpi
@@ -501,6 +503,21 @@ export default function Calculator() {
             </div>
           </div>
         </div>
+
+        {serverDown && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-5 py-3 text-sm text-amber-800">
+            <span className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 flex-none" />
+              Can't reach the quotation server. The calculator works, but saving and history need the server.
+            </span>
+            <button
+              onClick={() => { fetchQuotations(); fetchDeletedCount(); }}
+              className="flex items-center gap-1.5 rounded-xl bg-amber-600 px-3 py-1.5 text-white hover:bg-amber-700"
+            >
+              <RefreshCw className="w-3.5 h-3.5" /> Retry
+            </button>
+          </div>
+        )}
 
         {/* Recycle Bin Panel */}
         {showRecycleBin && (
