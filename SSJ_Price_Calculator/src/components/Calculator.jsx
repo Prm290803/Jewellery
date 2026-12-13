@@ -8,15 +8,16 @@ import {
   Tag, IdCard, Scroll, Inbox,
   Clock, Pen, File, Calendar, 
   Wrench, Briefcase, Loader, Trash, RotateCcw,
-  AlertCircle, RefreshCw
+  AlertCircle, RefreshCw, LogOut
 } from "lucide-react";
 
-// CHANGED: API base URL now read from an env var so this can be deployed.
-// Was hardcoded to localhost:5000, which only ever worked on this machine.
-// Set VITE_API_URL in Frontend/.env to point at the real server.
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+// CHANGED: quotations are stored in the shop's Supabase database (src/lib/db.js), not the
+// old Express + MongoDB server, so no separate server has to be running.
+import { db, RETENTION_DAYS } from "../lib/db";
 
-export default function Calculator() {
+export default function Calculator({ me, signOut }) {
+  // owner and calculator admins may delete permanently and empty the recycle bin
+  const canManage = me?.appRole === "owner" || me?.appRole === "admin";
   // Main calculator state
   const [metal, setMetal] = useState("Gold");
   const [weight, setWeight] = useState("");
@@ -32,7 +33,7 @@ export default function Calculator() {
   // Customer details
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
-  const [staffName, setStaffName] = useState("");
+  const [staffName, setStaffName] = useState(me?.name || "");
   const [quotationNote, setQuotationNote] = useState("");
 
   // Saved quotations
@@ -114,13 +115,10 @@ export default function Calculator() {
   const fetchQuotations = async () => {
     try {
       setLoading(true);
-      const response = await fetch(`${API_URL}/quotations`);
-      if (!response.ok) throw new Error('Failed to fetch quotations');
-      const data = await response.json();
-      setSavedQuotations(data);
+      setSavedQuotations(await db.list());
       setServerDown(false);
     } catch (error) {
-      console.warn('Quotation server not reachable:', error.message);
+      console.warn('Quotations could not be loaded:', error.message);
       setServerDown(true);
     } finally {
       setLoading(false);
@@ -131,10 +129,7 @@ export default function Calculator() {
   const fetchDeletedQuotations = async () => {
     try {
       setLoading(true);
-      const response = await fetch(`${API_URL}/quotations/deleted`);
-      if (!response.ok) throw new Error('Failed to fetch deleted quotations');
-      const data = await response.json();
-      setDeletedQuotations(data);
+      setDeletedQuotations(await db.deleted());
     } catch (error) {
       console.error('Error fetching deleted quotations:', error);
     } finally {
@@ -145,12 +140,9 @@ export default function Calculator() {
   // Fetch deleted count
   const fetchDeletedCount = async () => {
     try {
-      const response = await fetch(`${API_URL}/quotations/deleted/count`);
-      if (!response.ok) throw new Error('Failed to fetch deleted count');
-      const data = await response.json();
-      setDeletedCount(data.count);
+      setDeletedCount(await db.deletedCount());
     } catch {
-      // server down: the banner from fetchQuotations already says so
+      // offline: the banner from fetchQuotations already says so
     }
   };
 
@@ -223,33 +215,7 @@ export default function Calculator() {
     try {
       setSaving(true);
       
-      let response;
-      if (editingQuotationId) {
-        // Update existing quotation
-        response = await fetch(`${API_URL}/quotations/${editingQuotationId}`, {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(quotation),
-        });
-      } else {
-        // Create new quotation
-        response = await fetch(`${API_URL}/quotations`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(quotation),
-        });
-      }
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Failed to save quotation');
-      }
-
-      const savedQuotation = await response.json();
+      const savedQuotation = await db.save(quotation, !editingQuotationId);
       
       // Update local state
       if (editingQuotationId) {
@@ -302,14 +268,7 @@ export default function Calculator() {
 
     try {
       setLoading(true);
-      // CHANGED: encode the staff name — an unescaped "&" or space corrupted the query string
-      const response = await fetch(`${API_URL}/quotations/${id}?staffName=${encodeURIComponent(staffName || 'System')}`, {
-        method: 'DELETE',
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to delete quotation');
-      }
+      await db.remove(id, staffName || me?.name || '');
 
       // Remove from active list
       setSavedQuotations(prev => prev.filter(q => q.id !== id));
@@ -334,21 +293,13 @@ export default function Calculator() {
 
     try {
       setLoading(true);
-      const response = await fetch(`${API_URL}/quotations/${id}/restore`, {
-        method: 'POST',
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to restore quotation');
-      }
-
-      const data = await response.json();
+      const restored = await db.restore(id);
       
       // Remove from deleted list
       setDeletedQuotations(prev => prev.filter(q => q.id !== id));
       
       // Add to active list
-      setSavedQuotations(prev => [data.quotation, ...prev]);
+      setSavedQuotations(prev => [restored, ...prev]);
       
       // Update deleted count
       await fetchDeletedCount();
@@ -370,13 +321,7 @@ export default function Calculator() {
 
     try {
       setLoading(true);
-      const response = await fetch(`${API_URL}/quotations/${id}/permanent`, {
-        method: 'DELETE',
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to permanently delete quotation');
-      }
+      await db.destroy(id);
 
       // Remove from deleted list
       setDeletedQuotations(prev => prev.filter(q => q.id !== id));
@@ -387,7 +332,7 @@ export default function Calculator() {
       alert('Quotation permanently deleted!');
     } catch (error) {
       console.error('Error permanently deleting quotation:', error);
-      alert('Failed to permanently delete quotation. Please try again.');
+      alert(error.message || 'Failed to permanently delete quotation. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -401,16 +346,8 @@ export default function Calculator() {
 
     try {
       setLoading(true);
-      const response = await fetch(`${API_URL}/quotations/cleanup`, {
-        method: 'DELETE',
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to cleanup old records');
-      }
-
-      const data = await response.json();
-      alert(data.message);
+      const n = await db.cleanup();
+      alert(`Cleaned up ${n} record(s) older than ${RETENTION_DAYS} days`);
       
       // Refresh deleted list
       await fetchDeletedQuotations();
@@ -433,7 +370,7 @@ export default function Calculator() {
     setDiscount("");
     setCustomerName("");
     setCustomerPhone("");
-    setStaffName("");
+    setStaffName(me?.name || "");
     setQuotationNote("");
     setEditingQuotationId(null);
   };
@@ -477,6 +414,13 @@ export default function Calculator() {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <span className="w-full md:w-auto text-center text-white/90 text-sm px-2">{me?.name}{me?.appRole === "owner" ? " · Owner" : me?.appRole === "admin" ? " · Admin" : ""}</span>
+              <button
+                onClick={signOut}
+                className="w-full md:w-auto flex items-center justify-center gap-2 bg-white/10 hover:bg-white/25 text-white px-4 py-2.5 rounded-2xl transition-all duration-300 border border-white/20 text-sm font-medium"
+              >
+                <LogOut className="w-4 h-4" /> Sign out
+              </button>
               <button
                 onClick={toggleRecycleBin}
                 className="w-full md:w-auto flex items-center justify-center gap-2 bg-white/20 hover:bg-white/30 text-white px-5 py-2.5 rounded-2xl transition-all duration-300 border border-white/20 text-sm font-medium relative"
@@ -508,7 +452,7 @@ export default function Calculator() {
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-5 py-3 text-sm text-amber-800">
             <span className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 flex-none" />
-              Can't reach the quotation server. The calculator works, but saving and history need the server.
+              Can't load saved quotations (check the internet). The calculator works; saving and history need the connection.
             </span>
             <button
               onClick={() => { fetchQuotations(); fetchDeletedCount(); }}
@@ -531,13 +475,13 @@ export default function Calculator() {
                 </span>
               </h2>
               <div className="flex items-center gap-3">
-                <button
+                {canManage && <button
                   onClick={cleanupOldRecords}
                   className="text-xs bg-gray-100 hover:bg-gray-200 text-gray-600 px-3 py-1.5 rounded-lg transition-all duration-300 flex items-center gap-1"
                 >
                   <RefreshCw className="w-3 h-3" />
                   Cleanup Old
-                </button>
+                </button>}
                 <span className="text-xs text-[#2FA084] bg-[#6FCF97]/10 px-3 py-1 rounded-full border border-[#6FCF97]/20">
                   {deletedQuotations.length} Records
                 </span>
@@ -599,13 +543,13 @@ export default function Calculator() {
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
                             </button>
-                            <button
+{canManage && <button
                               onClick={() => permanentDeleteQuotation(q.id)}
                               className="bg-red-500 hover:bg-red-600 text-white p-1.5 rounded-lg transition-all duration-300"
                               title="Permanent Delete"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            </button>}
                           </div>
                         </td>
                       </tr>
