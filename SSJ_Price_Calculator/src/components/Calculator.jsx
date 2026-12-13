@@ -8,16 +8,14 @@ import {
   Tag, IdCard, Scroll, Inbox,
   Clock, Pen, File, Calendar, 
   Wrench, Briefcase, Loader, Trash, RotateCcw,
-  AlertCircle, RefreshCw, LogOut
+  AlertCircle, RefreshCw
 } from "lucide-react";
 
 // CHANGED: quotations are stored in the shop's Supabase database (src/lib/db.js), not the
 // old Express + MongoDB server, so no separate server has to be running.
 import { db, RETENTION_DAYS } from "../lib/db";
 
-export default function Calculator({ me, signOut }) {
-  // owner and calculator admins may delete permanently and empty the recycle bin
-  const canManage = me?.appRole === "owner" || me?.appRole === "admin";
+export default function Calculator() {
   // Main calculator state
   const [metal, setMetal] = useState("Gold");
   const [weight, setWeight] = useState("");
@@ -33,7 +31,7 @@ export default function Calculator({ me, signOut }) {
   // Customer details
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
-  const [staffName, setStaffName] = useState(me?.name || "");
+  const [staffName, setStaffName] = useState("");
   const [quotationNote, setQuotationNote] = useState("");
 
   // Saved quotations
@@ -268,7 +266,7 @@ export default function Calculator({ me, signOut }) {
 
     try {
       setLoading(true);
-      await db.remove(id, staffName || me?.name || '');
+      await db.remove(id, staffName || 'System');
 
       // Remove from active list
       setSavedQuotations(prev => prev.filter(q => q.id !== id));
@@ -370,7 +368,7 @@ export default function Calculator({ me, signOut }) {
     setDiscount("");
     setCustomerName("");
     setCustomerPhone("");
-    setStaffName(me?.name || "");
+    setStaffName("");
     setQuotationNote("");
     setEditingQuotationId(null);
   };
@@ -414,13 +412,6 @@ export default function Calculator({ me, signOut }) {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="w-full md:w-auto text-center text-white/90 text-sm px-2">{me?.name}{me?.appRole === "owner" ? " · Owner" : me?.appRole === "admin" ? " · Admin" : ""}</span>
-              <button
-                onClick={signOut}
-                className="w-full md:w-auto flex items-center justify-center gap-2 bg-white/10 hover:bg-white/25 text-white px-4 py-2.5 rounded-2xl transition-all duration-300 border border-white/20 text-sm font-medium"
-              >
-                <LogOut className="w-4 h-4" /> Sign out
-              </button>
               <button
                 onClick={toggleRecycleBin}
                 className="w-full md:w-auto flex items-center justify-center gap-2 bg-white/20 hover:bg-white/30 text-white px-5 py-2.5 rounded-2xl transition-all duration-300 border border-white/20 text-sm font-medium relative"
@@ -475,13 +466,13 @@ export default function Calculator({ me, signOut }) {
                 </span>
               </h2>
               <div className="flex items-center gap-3">
-                {canManage && <button
+                <button
                   onClick={cleanupOldRecords}
                   className="text-xs bg-gray-100 hover:bg-gray-200 text-gray-600 px-3 py-1.5 rounded-lg transition-all duration-300 flex items-center gap-1"
                 >
                   <RefreshCw className="w-3 h-3" />
                   Cleanup Old
-                </button>}
+                </button>
                 <span className="text-xs text-[#2FA084] bg-[#6FCF97]/10 px-3 py-1 rounded-full border border-[#6FCF97]/20">
                   {deletedQuotations.length} Records
                 </span>
@@ -543,13 +534,13 @@ export default function Calculator({ me, signOut }) {
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
                             </button>
-{canManage && <button
+<button
                               onClick={() => permanentDeleteQuotation(q.id)}
                               className="bg-red-500 hover:bg-red-600 text-white p-1.5 rounded-lg transition-all duration-300"
                               title="Permanent Delete"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
-                            </button>}
+                            </button>
                           </div>
                         </td>
                       </tr>

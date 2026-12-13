@@ -22,15 +22,11 @@ A premium jewellery calculator with advanced karat and purity calculations, feat
 > - Quotations are saved in the shop's Supabase database, table `calc_quotations`. This is the same project as SSJ Orders, Suvarna Samruddhi Yojana and the SSJ Dashboard.
 > - The `Backend/` Express + MongoDB server is **no longer used** and doesn't need to run. It is kept only for reference and for exporting old MongoDB quotations.
 >
-> **Login and permissions:**
-> - Staff sign in with their shop user ID and password.
-> - The owner turns on access per person in the SSJ Dashboard (https://ssj-admin.vercel.app/ → Staff → **SSJ Calculator**).
-> - **Staff** can save, edit, delete to the recycle bin and restore.
-> - **Admin** and the owner can also delete permanently and clean up the bin.
+> **No login (owner's choice):** anyone with the calculator's web address can use it, including the saved quotations, as with the old server. Other apps' data stays closed.
 >
 > **Recycle bin:** quotations deleted more than 7 days ago are removed automatically every night (pg_cron job `calc-purge-recycle-bin`).
 >
-> **Code:** `SSJ_Price_Calculator/src/lib/db.js` holds all data access, and `src/components/Login.jsx` the login screen. No environment variables are needed on Vercel.
+> **Code:** `SSJ_Price_Calculator/src/lib/db.js` holds all data access. No environment variables are needed on Vercel.
 
 ## ✨ Features
 
