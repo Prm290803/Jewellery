@@ -69,26 +69,25 @@ export default function Calculator() {
     "80": 0.800
   };
 
-  // Get current karat/purity rates based on metal
-  const getKaratOptions = () => {
-    if (metal === "Gold") {
-      return Object.keys(goldKaratRates);
-    } else if (metal === "Silver") {
-      return Object.keys(silverPurityRates);
-    } else {
-      return ["999", "950", "900", "850"];
-    }
+  // FIXED: platinum purities (parts per 1000, relative to 999). Platinum used to be
+  // priced at the full 999 rate whatever purity was picked.
+  const platinumPurityRates = {
+    "999": 1.000,
+    "950": 0.950,
+    "900": 0.900,
+    "850": 0.850
   };
 
-  const getKaratRate = () => {
-    if (metal === "Gold") {
-      return goldKaratRates[karat] || 1;
-    } else if (metal === "Silver") {
-      return silverPurityRates[karat] || 1;
-    } else {
-      return 1;
-    }
-  };
+  const purityTables = { Gold: goldKaratRates, Silver: silverPurityRates, Platinum: platinumPurityRates };
+  const defaultPurity = { Gold: "24", Silver: "99.9", Platinum: "999" };
+  // unit shown after a purity: 22K, 92.5%, 950 (platinum is written as a plain number)
+  const unitFor = (m) => (m === "Gold" ? "K" : m === "Silver" ? "%" : "");
+
+  // Get current karat/purity rates based on metal
+  // highest purity first (object keys like "24" or "98" would otherwise come out in numeric-key order)
+  const getKaratOptions = () => Object.keys(purityTables[metal] || goldKaratRates).sort((a, b) => Number(b) - Number(a));
+
+  const getKaratRate = () => (purityTables[metal] || {})[karat] || 1;
 
   // ADDED: ₹ formatting in Indian digit grouping, e.g. ₹1,51,200.00
   const formatCurrency = (value) =>
@@ -271,7 +270,9 @@ export default function Calculator() {
   // Load quotation for editing
   const loadQuotation = (quotation) => {
     setMetal(quotation.metal);
-    setKarat(quotation.karat || "24");
+    // older platinum quotations were saved with karat "99.9"; fall back to the metal's default
+    const table = purityTables[quotation.metal] || goldKaratRates;
+    setKarat(table[quotation.karat] !== undefined ? quotation.karat : (defaultPurity[quotation.metal] || "24"));
     setWeight(quotation.weight);
     setRate(quotation.rate);
     setLabourType(quotation.labourType);
@@ -658,7 +659,7 @@ export default function Calculator() {
                             {q.metal}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-gray-600">{q.karat}{q.metal === "Gold" ? "K" : "%"}</td>
+                        <td className="px-4 py-3 text-gray-600">{q.karat}{unitFor(q.metal)}</td>
                         <td className="px-4 py-3 text-gray-600">{q.weight}g</td>
                         <td className="px-4 py-3 font-semibold text-[#1F6F5F]">₹{Number(q.total).toFixed(2)}</td>
                         <td className="px-4 py-3">
@@ -771,7 +772,8 @@ export default function Calculator() {
                     value={metal}
                     onChange={(e) => {
                       setMetal(e.target.value);
-                      setKarat(e.target.value === "Gold" ? "24" : "99.9");
+                      // FIXED: Platinum used to get "99.9" (a silver purity), which isn't one of its options
+                      setKarat(defaultPurity[e.target.value] || "24");
                     }}
                   >
                     <option value="Gold">Gold</option>
@@ -791,7 +793,7 @@ export default function Calculator() {
                   >
                     {getKaratOptions().map((k) => (
                       <option key={k} value={k}>
-                        {k}{metal === "Gold" ? "K" : "%"}
+                        {k}{unitFor(metal)}
                       </option>
                     ))}
                   </select>
@@ -817,7 +819,7 @@ export default function Calculator() {
                   <input
                     type="number"
                     className="w-full mt-1 bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#6FCF97]/50 focus:border-[#2FA084] transition-all duration-300"
-                    placeholder="24K rate"
+                    placeholder={`${baseKaratLabel} rate`}
                     value={rate}
                     onChange={(e) => setRate(e.target.value)}
                   />
